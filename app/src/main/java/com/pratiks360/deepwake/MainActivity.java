@@ -38,6 +38,11 @@ import java.util.Set;
 
 public class MainActivity extends AppCompatActivity implements ScanService.Listener {
 
+    private static final String PREFS_NAME = "update_helper_settings";
+    private static final String PREF_BATCH_SIZE = "batch_size";
+    private static final int DEFAULT_BATCH_SIZE = 4;
+    private static final int[] BATCH_SIZE_OPTIONS = {1, 2, 3, 4, 5, 6, 8, 10, 15, 20};
+
     // Only outdated (or still-being-checked) apps are shown - sleeping apps that are
     // already current aren't actionable, so there's no point cluttering the list with them.
     private final List<SleepingApp> appList = new ArrayList<>();
@@ -124,7 +129,7 @@ public class MainActivity extends AppCompatActivity implements ScanService.Liste
                     Toast.makeText(this, "A batch update is already running", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                svc.startBatchUpdate(selected);
+                svc.startBatchUpdate(selected, getBatchSize());
                 return;
             }
             // Batch mode is fully automated (auto-clicking Play Store's buttons, the
@@ -162,7 +167,38 @@ public class MainActivity extends AppCompatActivity implements ScanService.Liste
             showAutoOffDialog();
             return true;
         }
+        if (id == R.id.menu_batch_size) {
+            showBatchSizeDialog();
+            return true;
+        }
         return super.onOptionsItemSelected(item);
+    }
+
+    private int getBatchSize() {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getInt(PREF_BATCH_SIZE, DEFAULT_BATCH_SIZE);
+    }
+
+    private void showBatchSizeDialog() {
+        int current = getBatchSize();
+        int checked = 0;
+        String[] labels = new String[BATCH_SIZE_OPTIONS.length];
+        for (int i = 0; i < BATCH_SIZE_OPTIONS.length; i++) {
+            labels[i] = String.valueOf(BATCH_SIZE_OPTIONS[i]);
+            if (BATCH_SIZE_OPTIONS[i] == current) checked = i;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Apps per batch")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    int chosen = BATCH_SIZE_OPTIONS[which];
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                            .putInt(PREF_BATCH_SIZE, chosen).apply();
+                    d.dismiss();
+                    Toast.makeText(this, "Waking " + chosen + " app(s) per batch",
+                            Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override
@@ -318,7 +354,7 @@ public class MainActivity extends AppCompatActivity implements ScanService.Liste
     private void awaitAccessibilityService(List<SleepingApp> selected, int attempt) {
         AutoUpdateService svc = AutoUpdateService.getInstance();
         if (svc != null) {
-            if (!svc.isRunning()) svc.startBatchUpdate(selected);
+            if (!svc.isRunning()) svc.startBatchUpdate(selected, getBatchSize());
             return;
         }
         if (attempt >= 40) { // ~8s - if it hasn't bound by now it isn't going to

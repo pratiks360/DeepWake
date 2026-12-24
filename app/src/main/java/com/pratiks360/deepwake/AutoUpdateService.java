@@ -35,7 +35,7 @@ import java.util.Set;
 /**     * Automated batch updating: while a batch run is active this service
  * draws a full-screen tint overlay that swallows all touches (so the user can't disturb
  * the flow - only the overlay's own Cancel button works), then drives the whole loop
- * itself. The selected apps are worked through in sequential batches of BATCH_SIZE: wake
+ * itself. The selected apps are worked through in sequential batches (batchSize): wake
  * the current batch's apps, drive Play Store to its DOWNLOADS screen (the deep link lands
  * on the Overview tab of "Manage apps and device", which is one click short of it), tap
  * "Check for updates" when nothing is listed, auto-click "Update all", then keep tapping the
@@ -77,7 +77,8 @@ public class AutoUpdateService extends AccessibilityService {
 
     private static final String TAG = "UpdateHelperService";
 
-    private static final int BATCH_SIZE = 4;          // apps woken/updated at a time
+    private static final int DEFAULT_BATCH_SIZE = 4;  // apps woken/updated at a time
+    private static final int MAX_BATCH_SIZE = 20;     // ceiling for the user-chosen size
     private static final long STAGGER_MS = 700;       // between app launches
     private static final long SETTLE_MS = 800;        // after last launch, before Play Store
     private static final long VERIFY_INTERVAL_MS = 5000;
@@ -169,7 +170,7 @@ public class AutoUpdateService extends AccessibilityService {
     private final Runnable redim = () -> setOverlayBrightness(DIM_BRIGHTNESS);
 
     // queue holds the selected apps not yet attempted; pending is the CURRENT batch's
-    // not-yet-updated apps (at most BATCH_SIZE). All the wake/monitor/re-wake machinery
+    // not-yet-updated apps (at most batchSize). All the wake/monitor/re-wake machinery
     // below operates on pending only - the queue feeds it one batch at a time.
     private final List<SleepingApp> queue = new ArrayList<>();
     private final List<SleepingApp> pending = new ArrayList<>();
@@ -194,6 +195,7 @@ public class AutoUpdateService extends AccessibilityService {
     // the store) and read back when the report is written, so a report says what went
     // wrong rather than just that something did.
     private final Map<String, String> failureReasons = new HashMap<>();
+    private int batchSize = DEFAULT_BATCH_SIZE; // user-configurable batch size
     private int totalSelected;
     private int batchNumber;      // 1-based, for the overlay status
     private int updatedCount;
@@ -253,7 +255,12 @@ public class AutoUpdateService extends AccessibilityService {
     // ---------------------------------------------------------------- batch flow
 
     public void startBatchUpdate(List<SleepingApp> apps) {
+        startBatchUpdate(apps, DEFAULT_BATCH_SIZE);
+    }
+
+    public void startBatchUpdate(List<SleepingApp> apps, int requestedBatchSize) {
         if (running || apps == null || apps.isEmpty()) return;
+        batchSize = Math.max(1, Math.min(requestedBatchSize, MAX_BATCH_SIZE));
         running = true;
         updatedCount = 0;
         batchNumber = 0;
@@ -272,11 +279,11 @@ public class AutoUpdateService extends AccessibilityService {
         startNextBatch();
     }
 
-    /** Pull the next BATCH_SIZE apps off the queue and run them; finish when it's empty. */
+    /** Pull the next batchSize apps off the queue and run them; finish when it's empty. */
     private void startNextBatch() {
         if (!running) return;
         pending.clear();
-        while (pending.size() < BATCH_SIZE && !queue.isEmpty()) {
+        while (pending.size() < batchSize && !queue.isEmpty()) {
             pending.add(queue.remove(0));
         }
         if (pending.isEmpty()) {
@@ -700,7 +707,7 @@ public class AutoUpdateService extends AccessibilityService {
      * shortens the run.
      */
     private String batchLabel() {
-        int total = batchNumber + (queue.size() + BATCH_SIZE - 1) / BATCH_SIZE;
+        int total = batchNumber + (queue.size() + batchSize - 1) / batchSize;
         return total > 1 ? "Batch " + batchNumber + " of " + total + "\n" : "";
     }
 
